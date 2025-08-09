@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CRS — Neon 3D Dashboard</title>
+
+  <!-- Tailwind quick CDN for layout + Chart.js -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root{
+      --bg-1: #05060a;
+      --card: rgba(10, 12, 18, 0.72);
+      --glass-border: rgba(255,255,255,0.04);
+      --neon-1: #00f0ff;
+      --neon-2: #9b6cff;
+      --accent: linear-gradient(90deg,var(--neon-1),var(--neon-2));
+    }
+    html,body{height:100%;margin:0;background:radial-gradient(800px 400px at 10% 10%, rgba(124,58,237,0.06), transparent), linear-gradient(180deg,#020306,#071227);font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial;color:#e6eef8}
+    .card{ background: var(--card); border-radius:14px; padding:16px; box-shadow: 0 10px 40px rgba(8,10,20,0.6); border:1px solid var(--glass-border); backdrop-filter: blur(8px); }
+    .neon-btn{ background: linear-gradient(90deg,#0ea5e9,#7c3aed); color:white; padding:8px 12px; border-radius:10px; font-weight:700; box-shadow: 0 8px 30px rgba(124,58,237,0.12); cursor:pointer; border: none; }
+    .muted { color: #98a0b6; font-size:13px }
+    .small { font-size:13px }
+    .glow-border { box-shadow: 0 0 24px rgba(124,58,237,0.08), inset 0 1px 0 rgba(255,255,255,0.02); border: 1px solid rgba(124,58,237,0.06); }
+    .table-row { transition: transform .22s ease, box-shadow .22s ease, background .18s; border-radius:10px; overflow:hidden; margin-bottom:8px; }
+    .table-row:hover { transform: translateY(-6px); box-shadow: 0 20px 60px rgba(10,12,20,0.6); background: linear-gradient(90deg, rgba(14,165,233,0.04), rgba(124,58,237,0.02)); }
+    .chip { background: rgba(255,255,255,0.03); padding:6px 10px; border-radius:999px; color:#cfe9ff; font-weight:600 }
+    .tiny { font-size:12px; color:#9fb6d4 }
+    .hidden { display:none }
+    /* animated entrance */
+    .fade-up { opacity:0; transform: translateY(10px); animation: fadeUp .35s ease forwards; }
+    @keyframes fadeUp { to { opacity:1; transform: translateY(0);} }
+    /* responsive charts */
+    .chart-wrap { height:220px; }
+    /* small scrollbar style for panels */
+    .scroll-y { overflow:auto; max-height:420px; padding-right:6px; }
+    ::-webkit-scrollbar { width:8px; height:8px }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius:6px }
+    .linkish { color:#8be9ff; text-decoration:underline; cursor:pointer }
+  </style>
+</head>
+<body class="min-h-screen p-6">
+
+  <div class="max-w-7xl mx-auto">
+
+    <!-- Header -->
+    <header class="flex items-center justify-between mb-6">
+      <div class="flex items-center gap-4">
+        <div style="width:56px;height:56px;border-radius:12px;background:linear-gradient(90deg,#0ea5e9,#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:900;color:#031227">✈️</div>
+        <div>
+          <div style="font-size:20px;font-weight:800">CRS — Neon 3D Dashboard</div>
+          <div class="muted small">Team productivity • Top Airlines • Date range & filters</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <div class="tiny muted">Auto-refresh</div>
+        <select id="autoRefreshSel" class="card tiny p-2 rounded">
+          <option value="0">Off</option>
+          <option value="30000">30s</option>
+          <option value="60000" selected>60s</option>
+          <option value="300000">5m</option>
+        </select>
+        <button id="refreshNow" class="neon-btn">🔁 Refresh</button>
+      </div>
+    </header>
+
+    <!-- Top panels -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <!-- Filters Card -->
+      <div class="card glow-border">
+        <div class="flex justify-between items-center mb-3">
+          <div class="small muted">Filters</div>
+          <div class="tiny">Last sync: <span id="lastSync">-</span></div>
+        </div>
+
+        <div class="mb-3">
+          <label class="tiny muted">Date range</label>
+          <div class="flex gap-2 mt-2">
+            <input id="fromDate" type="date" class="card p-2" />
+            <input id="toDate" type="date" class="card p-2" />
+            <button id="applyFilter" class="neon-btn">Apply</button>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="tiny muted">Search</label>
+          <input id="globalSearch" placeholder="search name, remarks, team..." class="card p-2 mt-2 w-full" />
+        </div>
+
+        <div class="mb-2">
+          <label class="tiny muted">Detected Columns</label>
+          <div class="mt-2 small" id="colMap">Detecting…</div>
+        </div>
+
+        <div class="mt-4">
+          <button id="exportCsv" class="neon-btn w-full">⬇ Export CSV</button>
+        </div>
+      </div>
+
+      <!-- Team Productivity Chart -->
+      <div class="card">
+        <div class="flex justify-between items-center mb-3">
+          <div><strong>Team Productivity</strong><div class="tiny muted">Tickets / Bookings issued</div></div>
+          <div class="tiny muted">Click bar to filter</div>
+        </div>
+        <div class="chart-wrap mb-2"><canvas id="teamChart"></canvas></div>
+        <div class="small muted">Top teams shown. Click a team to filter table.</div>
+      </div>
+
+      <!-- Top Airlines Chart -->
+      <div class="card">
+        <div class="flex justify-between items-center mb-3">
+          <div><strong>Top Airlines</strong><div class="tiny muted">Tickets issued by airline</div></div>
+          <div class="tiny muted">Hover for details</div>
+        </div>
+        <div class="chart-wrap mb-2"><canvas id="airlineChart"></canvas></div>
+        <div class="mt-2 small muted">If airline column missing, chart hides.</div>
+      </div>
+    </div>
+
+    <!-- Table and details -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="card lg:col-span-2">
+        <div class="flex items-center justify-between mb-3">
+          <div><strong>Records</strong> <span class="tiny muted"> (click row for details)</span></div>
+          <div class="tiny muted">Showing <span id="visibleCount">0</span> rows</div>
+        </div>
+
+        <div id="tableContainer" class="scroll-y">
+          <!-- rows will be injected as 3D cards -->
+          <div id="rowsList" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div><strong>Details</strong></div>
+        <div class="mt-3 small muted">Selected row:</div>
+        <pre id="detailBox" class="mt-2 tiny p-2 card" style="white-space:pre-wrap; background:rgba(255,255,255,0.02);"></pre>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+/* ========= CONFIG ========= */
+const DATA_URL = "https://script.google.com/macros/s/AKfycbzBU7XJSjxCB6gs_M7iYFKVMd5cckr8Mw_mN9DDqY2AV5UhKhJXeEPQAY_03cdP8R_6/exec";
+const AUTO_REFRESH_MS_DEFAULT = 60000; // 60s default
+let autoRefreshTimer = null;
+
+/* ========= STATE ========= */
+let rawRows = [];      // full sheet array-of-arrays
+let header = [];       // header names (strings)
+let mappedRows = [];   // array of objects {date, team, bookings, airline, name, remarks, raw:[]}
+let visible = [];      // filtered mappedRows
+let colIndex = {};     // detected column indices mapping
+
+/* ====== DOM refs ====== */
+const lastSyncEl = document.getElementById('lastSync');
+const rowsList = document.getElementById('rowsList');
+const detailBox = document.getElementById('detailBox');
+const visibleCount = document.getElementById('visibleCount');
+const colMapEl = document.getElementById('colMap');
+const teamChartCtx = document.getElementById('teamChart').getContext('2d');
+const airlineChartCtx = document.getElementById('airlineChart').getContext('2d');
+const fromDateEl = document.getElementById('fromDate');
+const toDateEl = document.getElementById('toDate');
+const searchEl = document.getElementById('globalSearch');
+const exportCsvBtn = document.getElementById('exportCsv');
+const refreshNowBtn = document.getElementById('refreshNow');
+const autoRefreshSel = document.getElementById('autoRefreshSel');
+const refreshBtnTop = document.getElementById('refreshNow');
+
+/* ====== Charts ====== */
+let teamChart = null;
+let airlineChart = null;
+
+/* ======== Utilities ======== */
+function setStatus(s){ lastSyncEl.textContent = s; }
+function escapeHTML(s){ return (s===null||s===undefined) ? '' : String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]); }
+function parseDateGuess(v){
+  // try Date parsing robustly
+  if (!v) return null;
+  // if already Date object
+  if (v instanceof Date) return v;
+  // try numbers (Excel timestamp as number?) - not handling excel serials here
+  // try common formats
+  let d = new Date(v);
+  if (!isNaN(d)) return d;
+  // try dd/mm/yyyy
+  const m = v.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  if (m){ let mm = parseInt(m[2],10)-1; let dd = parseInt(m[1],10); let yy = parseInt(m[3],10); if (yy<100) yy += 2000; return new Date(yy,mm,dd); }
+  return null;
+}
+
+/* ====== Detect header & columns ====== */
+function detectColumns(rows){
+  header = [];
+  colIndex = {};
+  if (!rows || rows.length===0) return;
+  // expect first row be header; if it looks like header (strings), use it
+  const first = rows[0].map(c => (c||'').toString().trim());
+  const likelyHeader = first.some(cell => /team|date|timestamp|booking|airline|flight|remarks|name/i.test(cell));
+  if (likelyHeader){
+    header = first;
+    // map common names
+    const mapCandidates = {
+      date: ['date','timestamp','time','ts'],
+      team: ['team','group'],
+      bookings: ['bookings','booking','tickets','issued','bkgs'],
+      airline: ['airline','airlines','carrier','flight','flights'],
+      name: ['name','agent','member'],
+      remarks: ['remarks','remark','note','notes']
+    };
+    for (const key in mapCandidates){
+      const candidates = mapCandidates[key];
+      for (let i=0;i<first.length;i++){
+        const val = (first[i]||'').toString().toLowerCase();
+        if (candidates.some(c=>val.includes(c))){ colIndex[key] = i; break; }
+      }
+    }
+    // fallback defaults
+    colIndex.date = colIndex.date ?? 0;
+    colIndex.team = colIndex.team ?? 1;
+    colIndex.name = colIndex.name ?? 2;
+    colIndex.bookings = colIndex.bookings ?? 3;
+    // airline optional
+  } else {
+    // no header row: default mapping
+    header = rows[0].map((_,i)=>'Col'+(i+1));
+    colIndex = { date:0, team:1, name:2, bookings:3 };
+  }
+  // show mapping
+  let html = `<div class="tiny">Header detected: <strong>${header.join(' • ')}</strong></div><div class="mt-2 small">Mapping: `;
+  html += Object.entries(colIndex).map(([k,v])=>`${k} → <span class="chip">${header[v]||('Col'+(v+1))}</span>`).join(' ');
+  html += `</div>`;
+  colMapEl.innerHTML = html;
+}
+
+/* ====== Map rows into objects ====== */
+function mapRows(rows){
+  mappedRows = [];
+  if (!rows || rows.length===0) return mappedRows;
+  // if header detected skip row 0
+  let start = 0;
+  if (header && header.length && /date|team|booking|name/i.test(header.join(' '))) start = 1;
+  for (let i=start;i<rows.length;i++){
+    const r = rows[i];
+    const obj = {
+      raw: r.slice(),
+      date: parseDateGuess(r[colIndex.date]),
+      team: (r[colIndex.team]||'').toString(),
+      name: (r[colIndex.name]||'').toString(),
+      bookings: Number(r[colIndex.bookings]||0),
+      airline: (colIndex.airline !== undefined ? (r[colIndex.airline]||'').toString() : ''),
+      remarks: (r[colIndex.remarks]||'').toString()
+    };
+    mappedRows.push(obj);
+  }
+  // sort by date desc if available
+  mappedRows.sort((a,b)=> (b.date||0) - (a.date||0));
+  return mappedRows;
+}
+
+/* ====== Render UI rows (3D cards) ====== */
+function renderRows(list){
+  rowsList.innerHTML = '';
+  visible = list;
+  visibleCount.textContent = list.length;
+  for (let i=0;i<list.length;i++){
+    const r = list[i];
+    const el = document.createElement('div');
+    el.className = 'table-row card fade-up p-3';
+    el.innerHTML = `
+      <div class="flex justify-between items-start">
+        <div>
+          <div style="font-weight:700">${escapeHTML(r.name || '-')}</div>
+          <div class="tiny muted">${escapeHTML(r.team || '-')}</div>
+        </div>
+        <div class="text-right">
+          <div style="font-size:18px;font-weight:800">${escapeHTML(r.bookings || 0)}</div>
+          <div class="tiny muted">${r.date ? r.date.toLocaleString() : '-'}</div>
+        </div>
+      </div>
+      <div class="mt-2 small muted">${escapeHTML(r.remarks||'')}</div>
+    `;
+    el.addEventListener('click', ()=>{ showDetail(r); });
+    rowsList.appendChild(el);
+  }
+}
+
+/* ====== show detail ====== */
+function showDetail(r){
+  detailBox.textContent = JSON.stringify({
+    team: r.team, name: r.name, bookings: r.bookings, airline: r.airline, date: r.date ? r.date.toString() : null, remarks: r.remarks, raw: r.raw
+  }, null, 2);
+}
+
+/* ====== Chart helpers ====== */
+function createTeamChart(dataMap){
+  const labels = Object.keys(dataMap);
+  const data = labels.map(l=>dataMap[l]);
+  if (teamChart) { teamChart.data.labels = labels; teamChart.data.datasets[0].data = data; teamChart.update(); return; }
+  teamChart = new Chart(teamChartCtx, {
+    type: 'bar',
+    data: { labels, datasets: [{ label: 'Tickets', data, backgroundColor: 'rgba(124,58,237,0.9)' }] },
+    options: { responsive: true, maintainAspectRatio:false, plugins:{ legend:{display:false} }, onClick: (evt, elems) => {
+      if(elems && elems.length) {
+        const idx = elems[0].index; const team = teamChart.data.labels[idx];
+        applyTeamFilter(team);
+      }
+    } }
+  });
+}
+
+function createAirlineChart(airMap){
+  const labels = Object.keys(airMap);
+  const data = labels.map(l=>airMap[l]);
+  if (labels.length===0){ if (airlineChart) { airlineChart.destroy(); airlineChart=null; } document.getElementById('airlineChart').parentElement.style.opacity=0.35; return; }
+  document.getElementById('airlineChart').parentElement.style.opacity=1;
+  if (airlineChart) { airlineChart.data.labels = labels; airlineChart.data.datasets[0].data = data; airlineChart.update(); return; }
+  airlineChart = new Chart(airlineChartCtx, {
+    type: 'doughnut',
+    data: { labels, datasets: [{ label:'Airlines', data, backgroundColor: labels.map((_,i)=> `hsl(${(i*47)%360} 80% 60%)`) }] },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{ tooltip:{ callbacks:{ label: ctx => `${ctx.label}: ${ctx.raw} (${Math.round(ctx.raw / data.reduce((a,b)=>a+b,0) * 100)}%)` } } } , onClick:(evt, items)=> {
+      if (items && items.length) {
+        const idx = items[0].index; const airline = airlineChart.data.labels[idx];
+        applyAirlineFilter(airline);
+      }
+    } }
+  });
+}
+
+/* ====== Filters ====== */
+function applyFilters(){
+  const from = fromDateEl.value ? new Date(fromDateEl.value) : null;
+  const to = toDateEl.value ? new Date(toDateEl.value) : null;
+  const q = (searchEl.value||'').toLowerCase().trim();
+  let list = mappedRows.slice();
+  if (from) { list = list.filter(r => r.date && r.date >= from); }
+  if (to) { const toEnd = new Date(to); toEnd.setHours(23,59,59,999); list = list.filter(r => r.date && r.date <= toEnd); }
+  if (q) { list = list.filter(r => (r.name||'').toLowerCase().includes(q) || (r.remarks||'').toLowerCase().includes(q) || (r.team||'').toLowerCase().includes(q)); }
+  // show
+  renderRows(list);
+  buildCharts(list);
+}
+
+function applyTeamFilter(team){
+  const list = mappedRows.filter(r => (r.team||'') === team);
+  renderRows(list);
+  buildCharts(list);
+}
+
+function applyAirlineFilter(airline){
+  const list = mappedRows.filter(r => (r.airline||'') === airline);
+  renderRows(list);
+  buildCharts(list);
+}
+
+/* ====== Build charts & stats from current data (optionally subset) ====== */
+function buildCharts(fromList){
+  const list = fromList || mappedRows;
+  // team totals
+  const teamMap = {};
+  list.forEach(r => { const t = r.team||'Unassigned'; teamMap[t] = (teamMap[t]||0) + (Number(r.bookings)||0); });
+  createTeamChart(teamMap);
+  // airline totals
+  const airMap = {};
+  list.forEach(r => { const a = (r.airline||'').toString().trim(); if (a) airMap[a] = (airMap[a]||0) + (Number(r.bookings)||0); });
+  createAirlineChart(airMap);
+}
+
+/* ====== CSV export ====== */
+function exportCSV(rows){
+  if (!rows || rows.length===0) { alert('No data'); return; }
+  const hdr = header.length ? header : Object.keys(rows[0].raw).map((_,i)=> 'Col'+(i+1));
+  let csv = '';
+  csv += hdr.join(',') + '\n';
+  rows.forEach(r => {
+    csv += r.raw.map(c => `"${String(c||'').replace(/"/g,'""')}"`).join(',') + '\n';
+  });
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = `crs_export_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`; a.click(); URL.revokeObjectURL(url);
+}
+
+/* ====== load sheet ====== */
+async function loadSheet(){
+  setStatus('loading...');
+  try {
+    const res = await fetch(DATA_URL);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json(); // array-of-arrays
+    rawRows = data;
+    detectColumns(rawRows);
+    mapRows(rawRows);
+    applyFilters();
+    setStatus(new Date().toLocaleString());
+  } catch (err) {
+    console.error(err);
+    setStatus('error: ' + err.message);
+    alert('Failed to load data: ' + err.message);
+  }
+}
+
+/* ====== event bindings ====== */
+document.getElementById('applyFilter').addEventListener('click', applyFilters);
+searchEl.addEventListener('input', () => { /* small debounce */ clearTimeout(window._sTimer); window._sTimer = setTimeout(applyFilters, 350); });
+exportCsvBtn.addEventListener('click', () => exportCSV(visible.length ? visible : mappedRows));
+refreshNowBtn.addEventListener('click', () => { loadSheet(); });
+
+autoRefreshSel.addEventListener('change', (e)=>{
+  const ms = Number(e.target.value);
+  if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+  if (ms > 0) { autoRefreshTimer = setInterval(loadSheet, ms); }
+});
+
+/* ======= initial load & auto-refresh default ======= */
+(async function init(){
+  await loadSheet();
+  const ms = Number(autoRefreshSel.value || AUTO_REFRESH_MS_DEFAULT);
+  if (ms>0) autoRefreshTimer = setInterval(loadSheet, ms);
+})();
+
+/* ====== helper download ====== */
+function downloadCSV(rows, filename){
+  if (!rows || rows.length===0) { alert('No data'); return; }
+  const csv = rows.map(r => r.map(c => `"${String(c||'').replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type:'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
+}
+
+</script>
+</body>
+</html>
